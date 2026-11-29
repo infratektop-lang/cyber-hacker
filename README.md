@@ -78,8 +78,8 @@ Menjalankan 47 test: semua 35 misi (jawaban benar lulus & salah gagal), kebocora
 ### Reset database
 Hentikan server, lalu hapus folder `database\data`. Database baru dibuat otomatis saat server dijalankan lagi.
 
-### Deploy online (Vercel + Render)
-Lihat panduan lengkap di [DEPLOY.md](DEPLOY.md). Ringkasnya: frontend di Vercel (`vercel.json`), server Node + Socket.IO + SQLite di Render (`render.yaml`), dihubungkan dengan env `SERVER_URL` (Vercel) dan `ALLOWED_ORIGINS` (Render).
+### Deploy online (Vercel + Hugging Face Spaces)
+Lihat panduan lengkap di [DEPLOY.md](DEPLOY.md). Ringkasnya: frontend di Vercel (`vercel.json`), server Node + Socket.IO + SQLite di Hugging Face Space (`deploy/huggingface/`), dihubungkan dengan env `SERVER_URL` (Vercel) dan `ALLOWED_ORIGINS` (Space). Render (`render.yaml`) tersedia sebagai alternatif.
 
 ## 4. Cara Bermain (singkat)
 
