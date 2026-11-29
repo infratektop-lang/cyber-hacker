@@ -1,4 +1,24 @@
-# Deploy CYBER HACKER: Vercel + Hugging Face Spaces (gratis, tanpa kartu)
+# Deploy CYBER HACKER
+
+## Cara tercepat: online dari PC ini (Cloudflare Tunnel) — gratis, tanpa akun, tanpa kartu
+
+1. Pastikan cloudflared terpasang (sekali saja):
+   ```powershell
+   winget install Cloudflare.cloudflared
+   ```
+2. Double-click **`start-online.bat`** di folder project.
+3. Tunggu tulisan `PUBLIC LINK: https://xxxx.trycloudflare.com`. Link otomatis tersalin ke clipboard dan terbuka di browser. Bagikan link itu: bisa dibuka dari HP, multiplayer ikut jalan.
+4. Biarkan jendela tetap terbuka. Tutup jendela (atau Ctrl+C) untuk offline.
+
+Catatan:
+- Game hanya online selama PC menyala dan jendela itu terbuka.
+- Link **berganti** setiap kali `start-online.bat` dijalankan ulang.
+- Progres pemain tersimpan permanen di `database\data` pada PC ini.
+- Log server dan tunnel ada di `database\data\*.log`.
+
+---
+
+# Vercel + Hugging Face Spaces (online 24/7)
 
 Vercel cocok untuk halaman game (HTML/CSS/JS), tetapi **tidak bisa** menjalankan server game karena:
 - Vercel tidak mendukung koneksi WebSocket yang dipakai multiplayer (Socket.IO).
