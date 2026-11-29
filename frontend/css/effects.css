@@ -1,0 +1,68 @@
+/* ============ visual effects: scanlines, glitch, boot, animations ============ */
+.fx-scanlines {
+  position: fixed; inset: 0; z-index: 50; pointer-events: none;
+  background: repeating-linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 0 1px, transparent 1px 3px);
+  mix-blend-mode: overlay; animation: flicker 6s infinite;
+}
+.fx-vignette { position: fixed; inset: 0; z-index: 49; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.55) 100%); }
+body.no-scanlines .fx-scanlines, body.no-scanlines .fx-vignette { display: none; }
+@keyframes flicker { 0%, 97%, 100% { opacity: 1; } 98% { opacity: 0.6; } 99% { opacity: 0.9; } }
+
+/* glitch text: element needs data-text */
+.glitch { position: relative; display: inline-block; color: #fff; text-shadow: 0 0 10px rgba(0, 255, 156, 0.6); }
+.glitch::before, .glitch::after {
+  content: attr(data-text); position: absolute; inset: 0; overflow: hidden; pointer-events: none;
+}
+.glitch::before { color: var(--cyan); transform: translate(2px, 0); clip-path: inset(0 0 60% 0); animation: glitch-a 3.2s infinite steps(1); opacity: 0.8; }
+.glitch::after { color: var(--red); transform: translate(-2px, 0); clip-path: inset(55% 0 0 0); animation: glitch-b 2.7s infinite steps(1); opacity: 0.8; }
+body.no-glitch .glitch::before, body.no-glitch .glitch::after { display: none; }
+@keyframes glitch-a {
+  0%, 88%, 100% { transform: translate(0); clip-path: inset(0 0 100% 0); }
+  89% { transform: translate(3px, -1px); clip-path: inset(10% 0 60% 0); }
+  92% { transform: translate(-3px, 1px); clip-path: inset(40% 0 30% 0); }
+  95% { transform: translate(2px, 0); clip-path: inset(70% 0 5% 0); }
+}
+@keyframes glitch-b {
+  0%, 84%, 100% { transform: translate(0); clip-path: inset(100% 0 0 0); }
+  85% { transform: translate(-3px, 1px); clip-path: inset(60% 0 10% 0); }
+  90% { transform: translate(3px, -1px); clip-path: inset(20% 0 50% 0); }
+}
+.shake { animation: shake 0.35s; }
+@keyframes shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-6px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(4px); } }
+.pulse { animation: pulse 1.6s infinite; }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+.blink { animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.fade-in { animation: fadeIn 0.35s ease both; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.stagger > * { animation: fadeIn 0.4s ease both; }
+.stagger > *:nth-child(2) { animation-delay: 0.04s; } .stagger > *:nth-child(3) { animation-delay: 0.08s; }
+.stagger > *:nth-child(4) { animation-delay: 0.12s; } .stagger > *:nth-child(5) { animation-delay: 0.16s; }
+.stagger > *:nth-child(6) { animation-delay: 0.2s; } .stagger > *:nth-child(7) { animation-delay: 0.24s; }
+.stagger > *:nth-child(n+8) { animation-delay: 0.28s; }
+body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after { animation-duration: 0.001s !important; animation-iteration-count: 1 !important; transition: none !important; }
+
+/* ---------- boot screen ---------- */
+.boot { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: var(--bg); transition: opacity 0.6s; }
+.boot.done { opacity: 0; pointer-events: none; }
+.boot-inner { width: min(560px, 92vw); }
+.boot-logo { font-family: var(--display); font-weight: 900; font-size: clamp(2rem, 8vw, 3.4rem); letter-spacing: 0.08em; }
+.boot-tag { font-family: var(--mono); color: var(--cyan); margin: 4px 0 18px; }
+.boot-log { font-family: var(--mono); font-size: 0.85rem; color: var(--green); height: 150px; overflow: hidden; margin: 0 0 12px; white-space: pre-wrap; }
+.boot-bar { height: 6px; border: 1px solid var(--line-strong); border-radius: 4px; overflow: hidden; }
+.boot-bar span { display: block; height: 100%; width: 0; background: var(--green); box-shadow: var(--glow); transition: width 0.2s; }
+
+/* hacking overlay (loading between screens) */
+.hack-overlay { position: fixed; inset: 0; z-index: 90; background: rgba(2, 5, 9, 0.94); display: grid; place-items: center; }
+.hack-box { width: min(520px, 92vw); font-family: var(--mono); }
+.hack-box .title { color: var(--cyan); margin-bottom: 10px; }
+.hack-box pre { color: var(--green); font-size: 0.82rem; min-height: 120px; margin: 0 0 10px; white-space: pre-wrap; }
+
+/* corner brackets (desktop icon tiles) */
+.brackets { position: relative; }
+.brackets::before, .brackets::after {
+  content: ''; position: absolute; width: 14px; height: 14px; border: 2px solid var(--green); pointer-events: none; transition: 0.2s;
+}
+.brackets::before { top: -1px; left: -1px; border-right: none; border-bottom: none; }
+.brackets::after { bottom: -1px; right: -1px; border-left: none; border-top: none; }
+.brackets:hover::before, .brackets:hover::after { width: 22px; height: 22px; filter: drop-shadow(0 0 6px var(--green)); }

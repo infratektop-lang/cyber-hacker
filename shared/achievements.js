@@ -1,0 +1,20 @@
+// Achievement definitions (unlock logic lives in backend/services/progress.js).
+export const ACHIEVEMENTS = [
+  { id: 'first_blood', name: 'First Blood', icon: '🩸', desc: 'Complete your first mission.' },
+  { id: 'tier1_clear', name: 'Beginner Cleared', icon: '🟢', desc: 'Complete every Beginner mission.' },
+  { id: 'tier2_clear', name: 'Novice Cleared', icon: '🔵', desc: 'Complete every Novice mission.' },
+  { id: 'tier3_clear', name: 'Intermediate Cleared', icon: '🔷', desc: 'Complete every Intermediate mission.' },
+  { id: 'tier4_clear', name: 'Advanced Cleared', icon: '🟣', desc: 'Complete every Advanced mission.' },
+  { id: 'tier5_clear', name: 'Expert Cleared', icon: '🔴', desc: 'Complete every Expert mission.' },
+  { id: 'perfectionist', name: 'Perfectionist', icon: '⭐', desc: 'Earn 3 stars on 10 missions.' },
+  { id: 'speed_demon', name: 'Speed Demon', icon: '⚡', desc: 'Finish a mission using less than 25% of its time limit.' },
+  { id: 'no_hints', name: 'Lone Wolf', icon: '🐺', desc: 'Complete 10 missions without using hints.' },
+  { id: 'shopaholic', name: 'Gear Collector', icon: '🛒', desc: 'Own 3 items from the Hacker Shop.' },
+  { id: 'rich', name: 'Crypto Whale', icon: '💰', desc: 'Hold 1000 coins at once.' },
+  { id: 'networker', name: 'Networker', icon: '🌐', desc: 'Finish a multiplayer match.' },
+  { id: 'champion', name: 'Arena Champion', icon: '🏆', desc: 'Win 5 multiplayer matches.' },
+  { id: 'ctf_master', name: 'CTF Master', icon: '🚩', desc: 'Solve every Capture The Flag mission.' },
+  { id: 'firewall_hero', name: 'Firewall Hero', icon: '🧱', desc: 'Win a Firewall Defense mission with full integrity.' },
+  { id: 'level_10', name: 'Double Digits', icon: '🔟', desc: 'Reach player level 10.' },
+  { id: 'daily_grind', name: 'Daily Grind', icon: '📅', desc: 'Complete 3 daily missions.' },
+];

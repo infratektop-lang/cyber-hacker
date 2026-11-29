@@ -1,0 +1,23 @@
+# Render Blueprint for the CYBER HACKER game server (API + Socket.IO + SQLite).
+# Render → New → Blueprint → pick this repository.
+services:
+  - type: web
+    name: cyber-hacker-server
+    runtime: node
+    plan: free            # free tier sleeps after ~15 min idle and has no persistent disk
+    buildCommand: npm install --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: ALLOWED_ORIGINS
+        sync: false       # fill in your Vercel URL(s) in the Render dashboard, comma separated
+    # To keep player progress across restarts/redeploys, switch to a paid plan and uncomment:
+    # disk:
+    #   name: game-data
+    #   mountPath: /var/data
+    #   sizeGB: 1
+    # and add an env var DB_DIR=/var/data

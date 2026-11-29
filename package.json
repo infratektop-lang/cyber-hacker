@@ -1,0 +1,23 @@
+{
+  "name": "cyber-hacker",
+  "version": "1.0.0",
+  "description": "CYBER HACKER - Enter the Digital Underground. A browser-based, fully simulated ethical hacking game.",
+  "type": "module",
+  "main": "backend/server.js",
+  "scripts": {
+    "start": "node backend/server.js",
+    "dev": "node --watch backend/server.js",
+    "test": "node --test tests/"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.1"
+  }
+}
