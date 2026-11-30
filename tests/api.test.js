@@ -5,7 +5,6 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { io } from 'socket.io-client';
 
 const PORT = 3199;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -21,7 +20,7 @@ async function call(method, p, body, auth) {
 
 before(async () => {
   server = spawn(process.execPath, ['backend/server.js'], { env: { ...process.env, PORT: String(PORT), DB_DIR: dbDir }, stdio: 'pipe' });
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 600; i++) {
     try { const r = await fetch(BASE + '/api/health'); if (r.ok) return; } catch { /* not up yet */ }
     await new Promise((r) => setTimeout(r, 100));
   }
@@ -83,32 +82,41 @@ test('shop refuses purchases without enough coins; leaderboard works', async () 
 test('multiplayer: two players join a room, start a match and receive a round', async () => {
   const a = (await call('POST', '/player/register', { nickname: 'MP_Alpha', avatar: 'ghost' })).data;
   const b = (await call('POST', '/player/register', { nickname: 'MP_Bravo', avatar: 'zero' })).data;
-  const sa = io(BASE, { auth: { playerId: a.id, token: a.token }, transports: ['websocket'] });
-  const sb = io(BASE, { auth: { playerId: b.id, token: b.token }, transports: ['websocket'] });
-  const emit = (s, ev, d) => new Promise((r) => s.emit(ev, d, r));
-  try {
-    await Promise.all([new Promise((r) => sa.on('connect', r)), new Promise((r) => sb.on('connect', r))]);
-    const created = await emit(sa, 'room:create', { mode: 'speed', isPublic: true });
-    assert.ok(created.room?.code, JSON.stringify(created));
-    const joined = await emit(sb, 'room:join', { code: created.room.code });
-    assert.equal(joined.room.players.length, 2);
+  const A = { id: a.id, token: a.token };
+  const B = { id: b.id, token: b.token };
+  const cmd = async (who, ev, data = {}) => (await call('POST', '/mp/cmd', { ev, data }, who)).data;
+  const poll = async (who, since = 0) => (await call('POST', '/mp/poll', { since }, who)).data;
 
-    const gotRound = new Promise((r) => sb.on('match:round', r));
-    const started = await emit(sa, 'room:start', {});
-    assert.ok(started.ok);
-    const round = await gotRound;
-    assert.equal(round.round, 1);
-    assert.ok(round.challenge.prompt && !('answer' in round.challenge), 'answer never sent to clients');
+  const hello = await call('POST', '/mp/hello', {}, A);
+  assert.equal(hello.status, 200);
+  assert.equal((await call('POST', '/mp/hello', {})).status, 401, 'multiplayer requires auth');
+  await poll(A); await poll(B);
 
-    const wrongP = new Promise((r) => sb.on('match:wrong', r));
-    sb.emit('match:answer', { challengeId: round.challenge.id, answer: 'definitely wrong' });
-    await wrongP;
+  const created = await cmd(A, 'room:create', { mode: 'speed', isPublic: true });
+  assert.ok(created.room?.code, JSON.stringify(created));
+  const lobby = await cmd(B, 'lobby:get');
+  assert.ok(lobby.rooms.some((r) => r.code === created.room.code), 'public room listed');
+  const joined = await cmd(B, 'room:join', { code: created.room.code });
+  assert.equal(joined.room.players.length, 2);
+  assert.equal((await cmd(B, 'room:start')).error, 'Only the host can start.');
 
-    const chatP = new Promise((r) => sa.on('chat:msg', (m) => { if (!m.system) r(m); }));
-    await emit(sb, 'chat:send', { text: '<b>gg</b>', scope: 'room' });
-    const msg = await chatP;
-    assert.equal(msg.text, '<b>gg</b>'); // stored as text; client renders with textContent
-  } finally {
-    sa.close(); sb.close();
-  }
+  const started = await cmd(A, 'room:start');
+  assert.ok(started.ok, JSON.stringify(started));
+  await new Promise((r) => setTimeout(r, 3200)); // countdown; the next poll advances the server clock
+  const pb = await poll(B, hello.data.serverNow);
+  assert.equal(pb.match?.kind, 'round');
+  assert.equal(pb.match.round, 1);
+  assert.ok(pb.match.challenge.prompt && !('answer' in pb.match.challenge), 'answer never sent to clients');
+  assert.ok(pb.events.some((e) => e.ev === 'match:round'));
+
+  const wrong = await cmd(B, 'match:answer', { challengeId: pb.match.challenge.id, answer: 'definitely wrong' });
+  assert.equal(wrong.wrong, true);
+
+  await cmd(B, 'chat:send', { text: '<b>gg</b>', scope: 'room' });
+  const pa = await poll(A, pb.serverNow);
+  const msg = pa.events.find((e) => e.ev === 'chat:msg' && !e.data.system);
+  assert.equal(msg.data.text, '<b>gg</b>'); // stored as text; client renders with textContent
+
+  const forged = await cmd(A, 'room:join', { code: '<x>' });
+  assert.ok(forged.error, 'bad room codes rejected');
 });

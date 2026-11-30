@@ -1,9 +1,10 @@
-// Builds the static frontend for Vercel into ./dist
-//   SERVER_URL=https://your-backend.onrender.com node scripts/build-vercel.mjs
+// Builds the static frontend for Vercel into ./dist (the API runs as the Vercel function api/index.js).
+//   node scripts/build-vercel.mjs
 // - copies frontend/ and shared/ into dist/
-// - bundles the Socket.IO browser client (dist/socket.io/socket.io.js)
-// - writes SERVER_URL into dist/js/config.js
-// - adds a Content-Security-Policy that only allows connections to that server
+// - copies the Supabase Realtime browser client to dist/vendor/supabase.js
+// - optional SERVER_URL: only when the API lives on another domain (e.g. a VPS). Leave it empty for
+//   Vercel + Supabase, where the API is on the same domain.
+// - adds a Content-Security-Policy meta tag
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,37 +13,40 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
 
 const raw = (process.env.SERVER_URL || '').trim().replace(/\/+$/, '');
-let server;
-try {
-  server = new URL(raw);
-  if (!['https:', 'http:'].includes(server.protocol)) throw new Error();
-} catch {
-  console.error('\n✖ SERVER_URL is missing or invalid.');
-  console.error('  Set it in Vercel → Project → Settings → Environment Variables,');
-  console.error('  e.g. SERVER_URL = https://cyber-hacker-server.onrender.com\n');
-  process.exit(1);
+let origin = '';
+if (raw) {
+  try {
+    const u = new URL(raw);
+    if (!['https:', 'http:'].includes(u.protocol)) throw new Error();
+    origin = u.origin;
+  } catch {
+    console.error('\n✖ SERVER_URL is invalid. Use a full URL like https://game.example.com, or remove it.\n');
+    process.exit(1);
+  }
 }
-const origin = server.origin;
-const wsOrigin = origin.replace(/^http/, 'ws');
 
 fs.rmSync(dist, { recursive: true, force: true });
 fs.cpSync(path.join(root, 'frontend'), dist, { recursive: true });
 fs.cpSync(path.join(root, 'shared'), path.join(dist, 'shared'), { recursive: true });
-fs.mkdirSync(path.join(dist, 'socket.io'), { recursive: true });
-fs.copyFileSync(path.join(root, 'node_modules/socket.io/client-dist/socket.io.min.js'), path.join(dist, 'socket.io/socket.io.js'));
+fs.mkdirSync(path.join(dist, 'vendor'), { recursive: true });
+fs.copyFileSync(path.join(root, 'node_modules/@supabase/supabase-js/dist/umd/supabase.js'), path.join(dist, 'vendor/supabase.js'));
 
-const cfgPath = path.join(dist, 'js/config.js');
-const cfg = fs.readFileSync(cfgPath, 'utf8');
-const replaced = cfg.replace(/export const SERVER_URL = '';/, `export const SERVER_URL = ${JSON.stringify(origin)};`);
-if (replaced === cfg) { console.error('✖ Could not find SERVER_URL in frontend/js/config.js'); process.exit(1); }
-fs.writeFileSync(cfgPath, replaced);
+if (origin) {
+  const cfgPath = path.join(dist, 'js/config.js');
+  const cfg = fs.readFileSync(cfgPath, 'utf8');
+  const replaced = cfg.replace(/export const SERVER_URL = '';/, `export const SERVER_URL = ${JSON.stringify(origin)};`);
+  if (replaced === cfg) { console.error('✖ Could not find SERVER_URL in frontend/js/config.js'); process.exit(1); }
+  fs.writeFileSync(cfgPath, replaced);
+}
 
+const connect = ["'self'", 'https://*.supabase.co', 'wss://*.supabase.co'];
+if (origin) connect.push(origin);
 const csp = [
   "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' https://fonts.gstatic.com", "img-src 'self' data: blob:", `connect-src 'self' ${origin} ${wsOrigin}`,
+  "font-src 'self' https://fonts.gstatic.com", "img-src 'self' data: blob:", `connect-src ${connect.join(' ')}`,
 ].join('; ');
 const htmlPath = path.join(dist, 'index.html');
 const html = fs.readFileSync(htmlPath, 'utf8').replace('<meta charset="utf-8" />', `<meta charset="utf-8" />\n  <meta http-equiv="Content-Security-Policy" content="${csp}" />`);
 fs.writeFileSync(htmlPath, html);
 
-console.log(`✔ Built dist/ for Vercel. Game server: ${origin}`);
+console.log(`✔ Built dist/ for Vercel. API: ${origin || 'same domain (/api → Vercel function)'}`);

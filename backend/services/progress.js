@@ -16,9 +16,9 @@ export function weekStart(d = new Date()) {
 }
 export const weekKey = () => todayKey(weekStart());
 
-export function progressMap(playerId) {
+export async function progressMap(playerId) {
   const map = {};
-  for (const r of repo.getProgress(playerId)) {
+  for (const r of await repo.getProgress(playerId)) {
     map[r.mission_id] = { stars: r.best_stars, bestScore: r.best_score, completions: r.completions, noHint: !!r.no_hint };
   }
   return map;
@@ -40,34 +40,37 @@ export function dailyMission(playerId, progress) {
   return m.id;
 }
 
-export function inventoryMap(playerId) {
+export async function inventoryMap(playerId) {
   const inv = {};
-  for (const r of repo.getInventory(playerId)) inv[r.item_id] = r.qty;
+  for (const r of await repo.getInventory(playerId)) inv[r.item_id] = r.qty;
   return inv;
 }
 
-export function buildMe(playerId) {
-  const p = repo.getPlayer(playerId);
-  const progress = progressMap(playerId);
+export async function buildMe(playerId) {
+  const [p, progress, inventory, achievements, globalRank, weeklyCount, dailyDone, weeklyClaimed] = await Promise.all([
+    repo.getPlayer(playerId),
+    progressMap(playerId),
+    inventoryMap(playerId),
+    repo.getAchievements(playerId),
+    repo.rankOf(playerId),
+    repo.countEvents(playerId, 'mission', weekStart().getTime()),
+    repo.hasClaim(playerId, 'daily:' + todayKey()),
+    repo.hasClaim(playerId, 'weekly:' + weekKey()),
+  ]);
   const lvl = levelInfo(p.xp);
-  const daily = dailyMission(playerId, progress);
-  const weeklyCount = repo.countEvents(playerId, 'mission', weekStart().getTime());
   return {
     player: {
       id: p.id, nickname: p.nickname, avatar: p.avatar, xp: p.xp, coins: p.coins, rating: p.rating,
       wins: p.wins, losses: p.losses, draws: p.draws, createdAt: p.created_at,
       level: lvl.level, levelXp: lvl.current, levelNext: lvl.next, rank: lvl.rank,
-      globalRank: repo.rankOf(playerId),
+      globalRank,
     },
     progress,
-    inventory: inventoryMap(playerId),
-    achievements: repo.getAchievements(playerId).map((a) => a.achievement_id),
+    inventory,
+    achievements: achievements.map((a) => a.achievement_id),
     unlockedTiers: unlockedTiers(progress),
-    daily: { missionId: daily, done: repo.hasClaim(playerId, 'daily:' + todayKey()) },
-    weekly: {
-      count: weeklyCount, goal: config.weeklyGoal, claimed: repo.hasClaim(playerId, 'weekly:' + weekKey()),
-      reward: config.weeklyReward,
-    },
+    daily: { missionId: dailyMission(playerId, progress), done: dailyDone },
+    weekly: { count: weeklyCount, goal: config.weeklyGoal, claimed: weeklyClaimed, reward: config.weeklyReward },
     stats: {
       missionsCompleted: Object.keys(progress).length,
       totalMissions: MISSIONS.length,
@@ -77,35 +80,36 @@ export function buildMe(playerId) {
 }
 
 /** Adds rewards, returns { levelUp, newLevel } */
-export function grant(playerId, xp, coins, type, ref) {
-  const before = levelInfo(repo.getPlayer(playerId).xp).level;
-  repo.addXpCoins(playerId, xp, coins);
-  repo.addEvent(playerId, type, ref, xp, coins);
-  const after = levelInfo(repo.getPlayer(playerId).xp).level;
+export async function grant(playerId, xp, coins, type, ref) {
+  const before = levelInfo((await repo.getPlayer(playerId)).xp).level;
+  await repo.addXpCoins(playerId, xp, coins);
+  await repo.addEvent(playerId, type, ref, xp, coins);
+  const after = levelInfo((await repo.getPlayer(playerId)).xp).level;
   return { levelUp: after > before, newLevel: after };
 }
 
 /** Evaluates all achievement conditions; returns newly unlocked ids. */
-export function checkAchievements(playerId, extra = {}) {
-  const p = repo.getPlayer(playerId);
-  const progress = progressMap(playerId);
+export async function checkAchievements(playerId, extra = {}) {
+  const [p, progress, inv, dailyClaims] = await Promise.all([
+    repo.getPlayer(playerId), progressMap(playerId), inventoryMap(playerId), repo.countClaimsLike(playerId, 'daily:'),
+  ]);
   const done = (id) => !!progress[id];
   const cond = {
     first_blood: Object.keys(progress).length >= 1,
     perfectionist: Object.values(progress).filter((x) => x.stars >= 3).length >= 10,
     no_hints: Object.values(progress).filter((x) => x.noHint).length >= 10,
-    shopaholic: Object.keys(inventoryMap(playerId)).filter((k) => ITEMS.some((i) => i.id === k)).length >= 3,
+    shopaholic: Object.keys(inv).filter((k) => ITEMS.some((i) => i.id === k)).length >= 3,
     rich: p.coins >= 1000,
     networker: p.wins + p.losses + p.draws >= 1,
     champion: p.wins >= 5,
     ctf_master: MISSIONS.filter((m) => m.type === 'ctf').every((m) => done(m.id)),
     level_10: levelInfo(p.xp).level >= 10,
-    daily_grind: repo.countClaimsLike(playerId, 'daily:') >= 3,
+    daily_grind: dailyClaims >= 3,
     speed_demon: !!extra.speedDemon,
     firewall_hero: !!extra.firewallHero,
   };
   for (const t of TIERS) cond[`tier${t.id}_clear`] = MISSIONS.filter((m) => m.tier === t.id).every((m) => done(m.id));
   const unlocked = [];
-  for (const [id, ok] of Object.entries(cond)) if (ok && repo.addAchievement(playerId, id)) unlocked.push(id);
+  for (const [id, ok] of Object.entries(cond)) if (ok && await repo.addAchievement(playerId, id)) unlocked.push(id);
   return unlocked;
 }

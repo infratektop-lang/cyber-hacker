@@ -24,7 +24,7 @@ fi
 
 echo "==> Restarting"
 systemctl restart cyber-hacker
-for _ in $(seq 1 20); do
+for _ in $(seq 1 60); do
   if curl -fsS http://127.0.0.1:3000/api/health >/dev/null; then
     echo "==> Done. Server is running ($(git -C "$APP_DIR" log --oneline -1))."
     exit 0

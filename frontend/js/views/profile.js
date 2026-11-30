@@ -40,7 +40,7 @@ export function profileView(root) {
             onclick: async () => {
               try {
                 store.setMe(await api.post('/player/update', { nickname: nick.value.trim(), avatar }));
-                mp.socket?.emit('profile:refresh');
+                mp.emit('profile:refresh');
                 toast('Profile updated.');
                 render();
               } catch (e) { toast(e.message, 'err'); }

@@ -154,7 +154,7 @@ fi
 
 say "Checking the server"
 ok=""
-for _ in $(seq 1 20); do
+for _ in $(seq 1 60); do
   if curl -fsS "http://127.0.0.1:$PORT/api/health" >/dev/null; then ok=1; break; fi
   sleep 1
 done

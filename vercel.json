@@ -4,6 +4,13 @@
   "installCommand": "npm install --omit=dev",
   "buildCommand": "node scripts/build-vercel.mjs",
   "outputDirectory": "dist",
+  "regions": ["sin1"],
+  "functions": {
+    "api/index.js": { "maxDuration": 20 }
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/index" }
+  ],
   "headers": [
     {
       "source": "/(.*)",

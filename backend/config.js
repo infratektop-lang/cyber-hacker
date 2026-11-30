@@ -1,5 +1,5 @@
 function parseTrustProxy(v) {
-  if (!v) return 'loopback';
+  if (!v) return process.env.VERCEL ? 1 : 'loopback'; // Vercel's edge adds exactly one X-Forwarded-For hop
   if (v === 'true') return true;
   if (v === 'false') return false;
   return /^\d+$/.test(v) ? Number(v) : v;

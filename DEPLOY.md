@@ -1,139 +1,115 @@
 # Deploy CYBER HACKER
 
-## Rekomendasi 24/7: VPS Biznet Gio
-
-Semua fitur jalan (multiplayer, progres permanen), server di Indonesia, bayar tanpa kartu kredit. Cukup satu perintah di VPS. Panduan lengkap: [deploy/biznetgio/README.md](deploy/biznetgio/README.md).
+| Cara | Biaya | Online | Multiplayer | Progres pemain |
+|---|---|---|---|---|
+| **A. Vercel + Supabase** (disarankan) | Gratis, tanpa kartu | 24/7 | Ya | Permanen (Postgres) |
+| B. VPS Biznet Gio | Bayar bulanan, tanpa kartu kredit | 24/7 | Ya | Permanen |
+| C. PC sendiri + Cloudflare Tunnel | Gratis | Selama PC menyala | Ya | Permanen di PC |
 
 ---
 
-## Cara tercepat: online dari PC ini (Cloudflare Tunnel) — gratis, tanpa akun, tanpa kartu
+## A. Vercel + Supabase
 
-1. Pastikan cloudflared terpasang (sekali saja):
+```
+Browser pemain ──▶ Vercel
+                    ├─ halaman game (dist/, CDN)
+                    └─ /api/*  → fungsi Vercel (api/index.js: misi, skor, toko, multiplayer)
+                                   │ database                 │ "poke" real-time
+                                   ▼                          ▼
+                          Supabase Postgres         Supabase Realtime ──▶ browser pemain
+```
+
+- Semua jawaban dan skor tetap dicek di server (fungsi Vercel). Jawaban tidak pernah dikirim ke browser.
+- Supabase Realtime hanya mengirim sinyal "ada data baru". Data asli diambil browser dari `/api/mp/poll` yang memerlukan login, sehingga pesan palsu di channel tidak bisa mengubah skor.
+- Tabel dibuat **otomatis** saat server pertama kali berjalan, jadi tidak perlu menjalankan SQL. Row Level Security diaktifkan, sehingga API publik Supabase (anon key) tidak bisa membaca atau mengubah tabel.
+
+### Langkah 1: Buat project Supabase
+
+1. Login di <https://supabase.com> (bisa pakai GitHub) → **New project**.
+   - **Name:** `cyber-hacker`
+   - **Database Password:** klik **Generate**, lalu **simpan** di tempat aman.
+   - **Region:** **Southeast Asia (Singapore)**
+   - Klik **Create new project** dan tunggu sekitar 1–2 menit.
+2. Klik tombol **Connect** di bagian atas → tab **Connection String** → pilih **Transaction pooler** (port **6543**).
+   Salin URI-nya, lalu ganti `[YOUR-PASSWORD]` dengan password tadi. Hasilnya seperti:
+   `postgresql://postgres.abcdxyz:PASSWORD@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres`
+   Ini adalah **`DATABASE_URL`**. Rahasiakan: jangan dikirim ke chat, jangan di-commit.
+3. Buka **Project Settings → API Keys** (atau **Data API**). Catat:
+   - **Project URL**, misalnya `https://abcdxyz.supabase.co` → ini **`SUPABASE_URL`**
+   - **anon / publishable key** → ini **`SUPABASE_ANON_KEY`**. Key ini memang publik.
+4. Buka **Project Settings → Realtime**. Jika ada opsi **Allow public access** / *private channels only*, pastikan channel **publik diizinkan**.
+
+### Langkah 2: Deploy di Vercel
+
+1. Login di <https://vercel.com> dengan GitHub → **Add New… → Project** → **Import** repository `cyber-hacker`.
+2. **Framework Preset:** `Other`. Build, output, fungsi API dan region Singapore (`sin1`) sudah diatur di `vercel.json`.
+3. Buka **Environment Variables**, lalu tambahkan:
+
+   | Name | Value |
+   |---|---|
+   | `DATABASE_URL` | URI Transaction pooler dari Langkah 1 |
+   | `SUPABASE_URL` | Project URL |
+   | `SUPABASE_ANON_KEY` | anon / publishable key |
+
+   **Jangan** isi `SERVER_URL` (API sudah berada di domain yang sama).
+4. Klik **Deploy**. Setelah selesai, buka URL-nya, misalnya `https://cyber-hacker.vercel.app`.
+
+### Langkah 3: Tes
+
+1. Buka `https://NAMA-ANDA.vercel.app/api/health` → harus tampil `{"ok":true,...}`.
+2. Buka URL utama → daftar operator → mainkan misi **B1**.
+3. Buka **Arena** dari dua perangkat (misalnya PC dan HP) → buat room di satu perangkat, lalu gabung dari perangkat lain.
+
+### Jika ada masalah
+
+| Gejala | Penyebab | Solusi |
+|---|---|---|
+| `/api/health` → `Internal server error` | `DATABASE_URL` salah | Cek password dan pastikan memakai **Transaction pooler** port **6543**. Lihat Vercel → Project → **Logs** |
+| Arena lambat bereaksi (2–3 detik) | Realtime belum tersambung | Cek `SUPABASE_URL` / `SUPABASE_ANON_KEY` dan pengaturan Realtime. Tanpa Realtime game tetap jalan, hanya lebih lambat |
+| Build gagal `SERVER_URL is invalid` | Variabel `SERVER_URL` terisi | Hapus variabel itu, lalu **Redeploy** |
+
+### Update setelah deploy
+Cukup `git push`. Vercel otomatis build dan deploy ulang, dan data pemain di Supabase tetap aman.
+
+### Batasan paket gratis
+- **Supabase:** project **dijeda setelah 7 hari tanpa aktivitas**. Aktifkan lagi lewat dashboard (**Restore project**), datanya tidak hilang. Batasnya database 500 MB dan sekitar 200 koneksi Realtime bersamaan.
+- **Vercel Hobby:** ada kuota bulanan jumlah pemanggilan fungsi. Arena memanggil `/api/mp/poll` secara berkala, jadi untuk pemakaian kecil sampai sedang masih cukup.
+
+---
+
+## B. VPS Biznet Gio
+
+Satu perintah setup di VPS Ubuntu. Lihat [deploy/biznetgio/README.md](deploy/biznetgio/README.md).
+Tanpa `DATABASE_URL`, server memakai database PGlite bawaan di `/var/lib/cyber-hacker`. Jika ingin memakai database Supabase, tambahkan `DATABASE_URL=...` ke `/etc/cyber-hacker.env`.
+
+---
+
+## C. Online dari PC sendiri (Cloudflare Tunnel)
+
+1. Pasang cloudflared (sekali saja):
    ```powershell
    winget install Cloudflare.cloudflared
    ```
 2. Double-click **`start-online.bat`** di folder project.
-3. Tunggu tulisan `PUBLIC LINK: https://xxxx.trycloudflare.com`. Link otomatis tersalin ke clipboard dan terbuka di browser. Bagikan link itu: bisa dibuka dari HP, multiplayer ikut jalan.
-4. Biarkan jendela tetap terbuka. Tutup jendela (atau Ctrl+C) untuk offline.
-
-Catatan:
-- Game hanya online selama PC menyala dan jendela itu terbuka.
-- Link **berganti** setiap kali `start-online.bat` dijalankan ulang.
-- Progres pemain tersimpan permanen di `database\data` pada PC ini.
-- Log server dan tunnel ada di `database\data\*.log`.
+3. Tunggu tulisan `PUBLIC LINK: https://xxxx.trycloudflare.com`. Link otomatis tersalin ke clipboard dan terbuka di browser. Bagikan link itu.
+4. Biarkan jendela terbuka. Tutup jendela (atau tekan Ctrl+C) untuk offline. Link **berganti** setiap kali dijalankan ulang.
 
 ---
 
-# Vercel + Hugging Face Spaces (online 24/7)
+## Variabel lingkungan
 
-Vercel cocok untuk halaman game (HTML/CSS/JS), tetapi **tidak bisa** menjalankan server game karena:
-- Vercel tidak mendukung koneksi WebSocket yang dipakai multiplayer (Socket.IO).
-- File di Vercel terhapus di setiap request, jadi database SQLite (progres pemain) akan hilang.
-
-Karena itu deploy dibagi dua:
-
-```
- Browser pemain
-   │  halaman game (HTML/JS/CSS)          ┌──────────────────────────────┐
-   ├─────────────────────────────────────▶│ Vercel  (frontend/)          │
-   │                                      └──────────────────────────────┘
-   │  API /api/* + multiplayer WebSocket  ┌──────────────────────────────┐
-   └─────────────────────────────────────▶│ Hugging Face Space (Docker)  │
-                                          │ Express + Socket.IO + SQLite │
-                                          └──────────────────────────────┘
-```
-
-| File | Fungsi |
+| Variabel | Fungsi |
 |---|---|
-| `vercel.json` + `scripts/build-vercel.mjs` | Build frontend untuk Vercel, memasang `SERVER_URL` dan CSP |
-| `deploy/huggingface/Dockerfile` | Server untuk Hugging Face Space. Kode diambil langsung dari GitHub saat build |
-| `deploy/huggingface/README.md` | Konfigurasi Space (`sdk: docker`, `app_port: 7860`) |
-| `render.yaml` | Alternatif: server di Render (butuh verifikasi kartu) |
-
-Repository GitHub: <https://github.com/infratektop-lang/cyber-hacker> (harus **public** agar Space bisa mengambil kodenya).
-
----
-
-## Langkah 1 — Upload project ke GitHub ✅ (sudah selesai)
-
-Untuk update berikutnya, jalankan dari folder project:
-```powershell
-cd "C:\Users\Laip\Game hacking simulator"
-```
-```powershell
-git add .
-```
-```powershell
-git commit -m "update"
-```
-```powershell
-git push
-```
-
-## Langkah 2 — Server di Hugging Face Spaces
-
-1. Daftar/login di <https://huggingface.co/join> (gratis, tanpa kartu).
-2. Buka <https://huggingface.co/new-space>:
-   - **Space name:** `cyber-hacker`
-   - **Select the Space SDK:** **Docker** → template **Blank**
-   - **Space hardware:** **CPU basic · Free**
-   - **Visibility:** **Public** (wajib agar game bisa diakses pemain)
-   - Klik **Create Space**.
-3. Di halaman Space, buka tab **Files** → klik file **README.md** → **Edit** → ganti seluruh isinya dengan isi `deploy/huggingface/README.md` dari project ini → **Commit changes to main**.
-4. Masih di tab **Files** → **+ Add file → Create a new file** → nama file `Dockerfile` → tempel isi `deploy/huggingface/Dockerfile` → **Commit new file to main**.
-5. Buka **Settings → Variables and secrets → New variable**:
-   - Name: `ALLOWED_ORIGINS`
-   - Value: `https://example.com` (sementara, diganti di Langkah 4)
-6. Tunggu status di atas berubah dari **Building** menjadi **Running** (sekitar 2–5 menit). Kalau error, buka tab **Logs**.
-7. Cari URL langsung server: klik menu **⋮ → Embed this Space** → salin **Direct URL**, bentuknya `https://USERNAME-cyber-hacker.hf.space`.
-8. Cek di browser: Direct URL + `/api/health` → harus tampil `{"ok":true,...}`.
-
-> Game lengkap juga bisa langsung dimainkan lewat Direct URL tersebut, meski tanpa Vercel.
-
-## Langkah 3 — Game di Vercel
-
-1. Login ke <https://vercel.com> (bisa pakai akun GitHub) → **Add New… → Project** → **Import** repository `cyber-hacker`.
-2. **Framework Preset:** `Other`. **Root Directory:** biarkan. Build dan output sudah diatur di `vercel.json`.
-3. **Environment Variables** → tambahkan:
-   - Name: `SERVER_URL`
-   - Value: Direct URL Space dari Langkah 2 (tanpa `/` di akhir), misalnya `https://USERNAME-cyber-hacker.hf.space`
-4. Klik **Deploy**. Catat URL-nya, misalnya `https://cyber-hacker.vercel.app`.
-
-Jika build gagal dengan pesan `SERVER_URL is missing or invalid`, isi variabel di atas lalu **Redeploy**.
-
-## Langkah 4 — Izinkan domain Vercel di server
-
-1. Hugging Face → Space → **Settings → Variables and secrets** → edit `ALLOWED_ORIGINS`.
-2. Isi dengan URL Vercel, misalnya `https://cyber-hacker.vercel.app`. Untuk beberapa domain, pisahkan dengan koma.
-3. Simpan. Space akan restart otomatis.
-
-## Langkah 5 — Tes
-
-1. Buka URL Vercel → daftar operator → mainkan misi B1.
-2. Buka **Arena** → status harus **● ONLINE**. Coba dari HP/browser lain untuk multiplayer.
-
-Kalau muncul *Cannot reach the CYBER HACKER server* atau arena **offline**:
-- Pastikan Direct URL + `/api/health` bisa dibuka dan Space berstatus **Running**.
-- Pastikan `ALLOWED_ORIGINS` sama persis dengan URL Vercel (`https://`, tanpa `/` di akhir).
-- Preview deployment Vercel (URL acak per commit) tidak otomatis diizinkan. Pakai URL production atau tambahkan ke `ALLOWED_ORIGINS`.
-
-## Update setelah deploy
-
-- **Vercel** otomatis deploy ulang setiap `git push`.
-- **Hugging Face Space** tidak otomatis. Setelah `git push`, buka Space → **Settings → Factory rebuild** agar kode terbaru diambil dari GitHub.
-
-## Batasan paket gratis Hugging Face
-
-- **Tidur saat idle:** Space gratis tidur setelah sekitar 48 jam tanpa pengunjung. Pengunjung berikutnya menunggu Space bangun.
-- **Progres tidak permanen:** penyimpanan Space gratis bersifat sementara, jadi database SQLite **ter-reset setiap Space restart atau rebuild** (XP, coins, leaderboard hilang). Untuk penyimpanan permanen, pindahkan database ke PostgreSQL gratis (misalnya Neon) — lihat README bagian 7.
-
-## Alternatif: Render
-
-`render.yaml` tetap tersedia. Render meminta verifikasi kartu (otorisasi sementara $1, tidak ditagih). Gunakan **New → Web Service**, Build `npm install --omit=dev`, Start `npm start`, env `NODE_VERSION=24`, `TRUST_PROXY=1`, `ALLOWED_ORIGINS=<URL Vercel>`.
+| `DATABASE_URL` | Postgres (Supabase). Kosong = PGlite lokal di `database/data/pgdata` |
+| `SUPABASE_URL`, `SUPABASE_ANON_KEY` | Sinyal real-time multiplayer lewat Supabase Realtime. Kosong = Server-Sent Events dari server sendiri |
+| `SUPABASE_SERVICE_ROLE_KEY` | Opsional. Dipakai server untuk mengirim sinyal; default memakai anon key |
+| `SERVER_URL` | Hanya saat build Vercel, jika API berada di domain lain (misalnya VPS) |
+| `ALLOWED_ORIGINS` | Domain frontend lain yang boleh memakai server ini (dipisahkan koma) |
+| `PORT`, `HOST`, `TRUST_PROXY`, `DB_DIR` | Pengaturan server Node biasa |
 
 ## Uji build Vercel di komputer sendiri (opsional)
 
 ```powershell
-$env:SERVER_URL = "http://localhost:3300"; node scripts/build-vercel.mjs
+node scripts/build-vercel.mjs
 ```
-Jalankan server dengan `ALLOWED_ORIGINS=http://localhost:5300` di port 3300, lalu buka hasil build dengan `node scripts/serve-dist.mjs 5300`.
+Hasilnya ada di folder `dist/`.

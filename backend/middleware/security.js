@@ -11,7 +11,7 @@ export function securityHeaders(req, res, next) {
   res.setHeader(
     'Content-Security-Policy',
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
-      `font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' ws: wss:; frame-ancestors ${frameAncestors}`,
+      `font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' ws: wss: https://*.supabase.co wss://*.supabase.co; frame-ancestors ${frameAncestors}`,
   );
   next();
 }

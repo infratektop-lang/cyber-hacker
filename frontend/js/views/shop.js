@@ -51,7 +51,7 @@ export function shopView(root) {
   async function equip(avatar) {
     try {
       store.setMe(await api.post('/player/update', { avatar }));
-      mp.socket?.emit('profile:refresh');
+      mp.emit('profile:refresh');
       sfx.play('click');
       render();
     } catch (e) { toast(e.message, 'err'); }

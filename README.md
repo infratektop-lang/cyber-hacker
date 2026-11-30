@@ -19,7 +19,7 @@ Game HTML5 berbasis browser bertema **Cyber Security Hacking Simulator**. Pemain
 | **Firewall Defense** | Traffic real-time, inspeksi paket, blok manual, rule (subnet / port / rate / keyword), integritas server |
 | **Capture The Flag** | Cryptography (Caesar, Base64/Hex, Vigenère, XOR), Steganography (bit-plane viewer, file carving), Network/packet analysis, Password puzzle, Web Security Quiz |
 | **Misi** | 5 tier (Beginner → Expert) × 7 misi = **35 misi**, masing-masing dengan briefing, objektif, petunjuk, batas waktu, skor bintang, XP & coins |
-| **Progres** | XP, level & rank, coins, 17 achievement, daily mission (x2 XP), weekly challenge, progres tersimpan di SQLite |
+| **Progres** | XP, level & rank, coins, 17 achievement, daily mission (x2 XP), weekly challenge, progres tersimpan di PostgreSQL |
 | **Hacker Shop** | 6 tool dengan efek gameplay nyata + avatar premium (mata uang virtual) |
 | **Multiplayer** | Create/Join room via kode, public matchmaking, nickname & avatar, chat lobby/room, challenge pemain, Team Battle, mode **Hacker vs Hacker**, **Red vs Blue**, **CTF Battle**, **Speed Hacking**, scoreboard real-time, rating Elo |
 | **Leaderboard** | Global XP, Arena Rating, Weekly XP, statistik win/loss |
@@ -29,8 +29,8 @@ Game HTML5 berbasis browser bertema **Cyber Security Hacking Simulator**. Pemain
 ## 2. Teknologi
 
 - **Frontend:** HTML5, CSS3, JavaScript (ES Modules, tanpa build step). Phaser tidak dipakai karena semua gameplay berbasis UI/DOM/Canvas/SVG ringan — bisa ditambahkan nanti untuk mode berbasis sprite.
-- **Backend:** Node.js, Express 4, Socket.IO 4.
-- **Database:** SQLite via modul bawaan `node:sqlite` (tidak perlu compile native di Windows). Semua SQL ada di `database/repo.js` sehingga migrasi ke PostgreSQL cukup mengganti satu lapisan.
+- **Backend:** Node.js, Express 4. Multiplayer lewat HTTP + database (bisa jalan di server biasa maupun serverless Vercel), sinyal real-time lewat Supabase Realtime atau Server-Sent Events.
+- **Database:** PostgreSQL. Online memakai Supabase (`DATABASE_URL`); lokal tanpa instalasi apa pun memakai PGlite (Postgres dalam WebAssembly) di `database/data/pgdata`. Semua SQL ada di `database/repo.js` dan `multiplayer/service.js`.
 
 ## 3. Menjalankan di Windows 11
 
@@ -78,8 +78,8 @@ Menjalankan 47 test: semua 35 misi (jawaban benar lulus & salah gagal), kebocora
 ### Reset database
 Hentikan server, lalu hapus folder `database\data`. Database baru dibuat otomatis saat server dijalankan lagi.
 
-### Deploy online (Vercel + Hugging Face Spaces)
-Lihat panduan lengkap di [DEPLOY.md](DEPLOY.md). Ringkasnya: frontend di Vercel (`vercel.json`), server Node + Socket.IO + SQLite di Hugging Face Space (`deploy/huggingface/`), dihubungkan dengan env `SERVER_URL` (Vercel) dan `ALLOWED_ORIGINS` (Space). Render (`render.yaml`) tersedia sebagai alternatif.
+### Deploy online (Vercel + Supabase)
+Lihat panduan lengkap di [DEPLOY.md](DEPLOY.md). Ringkasnya: halaman game dan API (`api/index.js`) di Vercel, database dan sinyal real-time di Supabase. Env: `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`. Alternatif: VPS Biznet Gio (`deploy/biznetgio/`) atau PC sendiri dengan `start-online.bat`.
 
 ## 4. Cara Bermain (singkat)
 
@@ -95,16 +95,19 @@ Lihat panduan lengkap di [DEPLOY.md](DEPLOY.md). Ringkasnya: frontend di Vercel 
 ```
 Game hacking simulator/
 ├── backend/                 # Express server & REST API
-│   ├── server.js            # entry point (HTTP + Socket.IO + static files)
+│   ├── app.js               # Express app (dipakai server.js dan fungsi Vercel)
+│   ├── server.js            # entry point server Node biasa (npm start)
 │   ├── config.js
 │   ├── middleware/          # security headers, rate limit, auth token
 │   ├── routes/api.js        # /api/* (player, mission, shop, leaderboard)
 │   └── services/            # validator.js (cek jawaban), progress.js (XP/level/achievement)
-├── multiplayer/             # Multiplayer engine (Socket.IO)
-│   ├── index.js             # presence, room, matchmaking, chat, challenge
-│   ├── room.js              # mode & logika match, skor, Elo
+├── api/index.js             # entry fungsi serverless Vercel
+├── multiplayer/             # Multiplayer engine (stateless, state di database)
+│   ├── service.js           # /api/mp: presence, room, matchmaking, chat, challenge, poll
+│   ├── engine.js            # mode & logika match, skor, Elo (fungsi murni, jam server)
+│   ├── bus.js               # sinyal "poke" real-time (Supabase Realtime / SSE)
 │   └── challengeGen.js      # generator tantangan + validasi di server
-├── database/                # schema.sql, db.js (node:sqlite), repo.js (semua query)
+├── database/                # schema.js, db.js (Postgres / PGlite), repo.js (semua query)
 ├── missions/                # Mission data (SERVER ONLY: payload, jawaban, hint)
 │   ├── tier1.js … tier5.js
 │   ├── helpers.js           # generator log/packet/hexdump fiktif
@@ -125,7 +128,7 @@ Game hacking simulator/
 │       ├── engine/terminal.js   # Game engine: Hacker Terminal Simulator
 │       ├── components/      # hud, avatar, charts, toolkit, strength
 │       ├── games/           # missionRunner + 7 mini-game
-│       ├── multiplayer/     # Socket.IO client
+│       ├── multiplayer/     # client multiplayer (HTTP + push)
 │       └── views/           # dashboard, missions, shop, leaderboard, profile, settings, arena
 ├── tests/                   # node:test
 └── package.json
@@ -147,5 +150,4 @@ Catatan: puzzle tipe terminal/CTF memang membawa datanya ke browser (misalnya fi
 - **Misi baru:** tambahkan objek ke `missions/tierN.js` (field: `id, tier, type, title, briefing, objectives, timeLimit, hints, validate, payload`). Tipe yang didukung: `terminal, network, password, malware, forensics, firewall, ctf`. Jalankan `npm test` untuk memastikan misi valid.
 - **Perintah terminal baru:** tambahkan entri di objek `COMMANDS` pada `frontend/js/engine/terminal.js`.
 - **Item shop:** tambahkan di `shared/items.js`, lalu implementasikan efeknya di game terkait (dan di server jika memengaruhi skor).
-- **PostgreSQL:** ganti implementasi `database/db.js` + query di `database/repo.js` (gunakan `pg`), tipe kolom `INTEGER` → `BIGINT` untuk timestamp.
 - **Ide roadmap:** akun login (OAuth), i18n Bahasa Indonesia penuh, editor misi, replay match, turnamen, PWA offline.

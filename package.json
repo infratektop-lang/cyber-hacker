@@ -14,10 +14,9 @@
   },
   "license": "MIT",
   "dependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@supabase/supabase-js": "^2.120.0",
     "express": "^4.21.2",
-    "socket.io": "^4.8.1"
-  },
-  "devDependencies": {
-    "socket.io-client": "^4.8.1"
+    "postgres": "^4.2.0"
   }
 }

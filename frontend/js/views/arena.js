@@ -28,9 +28,13 @@ export function arenaView(root) {
 
   const main = h('div');
   root.append(h('div.page-head', h('div', h('h1', '🌐 Multiplayer Arena'), h('div.sub', 'Real-time competitions. Every challenge is generated and validated on the server.')),
-    h('div.row', h('span.tag', { class: store.online ? 'green' : 'red' }, store.online ? '● online' : '● offline'), h('span.tag.cyan', `Rating ${store.me.player.rating}`))), main);
+    h('div.row', h('span.tag.net-tag'), h('span.tag.cyan', `Rating ${store.me.player.rating}`))), main);
+  const netTag = root.querySelector('.net-tag');
+  const showNet = () => { netTag.className = 'tag net-tag ' + (store.online ? 'green' : 'red'); netTag.textContent = store.online ? '● online' : '● offline'; };
+  showNet();
 
-  if (!mp.socket) mp.connect();
+  mp.connect();
+  const shownResults = new Set();
 
   // ---------- chat ----------
   const chatBox = h('div.chat-log');
@@ -79,6 +83,7 @@ export function arenaView(root) {
   async function joinQueue() {
     const r = await mp.emit('mm:join', { mode });
     if (r.error) return toast(r.error, 'err');
+    if (r.matched) return;
     queued = { mode, waiting: r.waiting };
     sfx.play('scan');
     renderLobby();
@@ -145,8 +150,12 @@ export function arenaView(root) {
     const input = h('input', { type: 'text', placeholder: 'answer…', autocomplete: 'off', spellcheck: 'false' });
     const send = (val) => {
       if (solved) return;
-      mp.socket?.emit('match:answer', { challengeId: c.id, answer: val });
       sfx.play('enter');
+      mp.emit('match:answer', { challengeId: c.id, answer: val }).then((r) => {
+        if (r.error) toast(r.error, 'warn', 1500);
+        else if (r.wrong && r.cooldown) toast('Cooldown: wait a moment before answering again.', 'warn', 1500);
+        else if (r.wrong) { toast('✗ Wrong answer (-5)', 'err', 1500); main.querySelector('.challenge-card')?.classList.add('shake'); }
+      });
     };
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && input.value.trim()) { send(input.value.trim()); input.select(); } });
     const bar = h('span');
@@ -204,47 +213,118 @@ export function arenaView(root) {
     else renderLobby();
   }
 
-  // ---------- socket events ----------
+  // ---------- server events ----------
+  const showCountdown = (d) => {
+    match = { kind: 'countdown', matchId: d.matchId, seconds: d.seconds, rated: d.rated, modeName: d.modeName };
+    sfx.play('alarm');
+    feed.replaceChildren();
+    renderMatch();
+    const iv = setInterval(() => {
+      if (match?.kind !== 'countdown') return clearInterval(iv);
+      match.seconds--;
+      if (match.seconds <= 0) { clearInterval(iv); mp.refresh(); } else { sfx.play('beep'); renderMatch(); }
+    }, 1000);
+  };
+  const showRound = (d, { solved = false, reveal = null } = {}) => {
+    timeOffset = d.serverNow - Date.now();
+    match = { kind: 'round', ...d, solved, reveal };
+    sfx.play('beep');
+    renderMatch();
+    setTimeout(() => main.querySelector('.challenge-card input')?.focus(), 50);
+  };
+  const showBoard = (d, solved = []) => {
+    timeOffset = d.serverNow - Date.now();
+    match = { kind: 'ctf', matchId: d.matchId, challenges: d.challenges, endsAt: d.endsAt, solved: new Set(solved), active: d.challenges[0]?.id };
+    sfx.play('beep');
+    renderMatch();
+    clearInterval(tickTimer);
+    tickTimer = setInterval(() => { const tag = main.querySelector('.ctf-board')?.closest('.panel')?.querySelector('.tag.orange'); if (tag) { const r = Math.max(0, Math.round((match.endsAt - now()) / 1000)); tag.textContent = `⏱ ${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')}`; } }, 1000);
+  };
+  const showResult = (res) => {
+    if (shownResults.has(res.matchId)) return;
+    shownResults.add(res.matchId);
+    clearInterval(tickTimer);
+    match = null;
+    const mine = res.standings.find((s) => s.id === myId);
+    sfx.play(mine?.result === 'win' ? 'levelup' : mine?.result === 'draw' ? 'beep' : 'fail');
+    modal({
+      title: 'MATCH RESULTS // ' + res.modeName,
+      body: h('div.result',
+        h('div.big' + (mine?.result === 'loss' ? '.fail' : '.ok'), mine?.result === 'win' ? 'VICTORY' : mine?.result === 'draw' ? 'DRAW' : 'DEFEAT'),
+        res.winnerTeam ? h('p', 'Winning team: ', h('b', { style: { color: res.winnerTeam === 'red' ? 'var(--red)' : 'var(--blue)' } }, res.winnerTeam.toUpperCase()), ` (${res.teamScores.red} - ${res.teamScores.blue})`) : null,
+        h('table.table.mt', h('thead', h('tr', h('th', '#'), h('th', 'Operator'), h('th', 'Score'), h('th', 'Result'), h('th', 'Rating'))),
+          h('tbody', res.standings.map((s) => h('tr' + (s.id === myId ? '.me' : ''), h('td', String(s.place)), h('td', s.nickname), h('td.yellow', String(s.score)), h('td', s.result), h('td', res.rated ? (s.ratingDelta >= 0 ? '+' : '') + s.ratingDelta : '—'))))),
+        res.rated ? h('p.dim.mt', 'Rewards: winner +50 XP +40 coins, others +20 XP +15 coins.') : h('p.dim.mt', 'Practice match: unrated, no rewards.')),
+      actions: [{ label: 'Back to room', cls: 'primary' }],
+    });
+    render();
+  };
+
+  /** Brings the screen in line with the server's authoritative view (used after polls and on load). */
+  function reconcile(v, lastResult) {
+    if (v) {
+      const same = match && match.matchId === v.matchId && match.kind === v.kind;
+      if (v.kind === 'countdown' && !same) showCountdown(v);
+      else if (v.kind === 'round' && (!same || match.round !== v.round)) showRound(v, { solved: v.solved, reveal: v.reveal || null });
+      else if (v.kind === 'round' && v.reveal && !match.reveal) { match.reveal = v.reveal; clearInterval(tickTimer); renderMatch(); }
+      else if (v.kind === 'ctf' && !same) showBoard(v, v.solved);
+    } else if (match) {
+      if (lastResult && lastResult.matchId === match.matchId) showResult(lastResult);
+      else { clearInterval(tickTimer); match = null; render(); }
+    }
+  }
+
+  let lobbyTimer = null;
+  let lobbyBusy = false;
+  async function refreshLobby() {
+    if (lobbyBusy) return;
+    lobbyBusy = true;
+    const r = await mp.emit('lobby:get');
+    lobbyBusy = false;
+    showNet();
+    if (r.error) return;
+    online = r.online;
+    publicRooms = r.rooms || [];
+    if (r.room && !room) { room = r.room; render(); }
+    if (r.match) reconcile(r.match);
+    if (!room && !match) renderLobby();
+  }
+  let lobbySoon = null;
+  const refreshLobbySoon = () => { clearTimeout(lobbySoon); lobbySoon = setTimeout(refreshLobby, 300); };
+
   offs.push(
-    mp.on('online:update', (d) => { online = d; if (!room && !match) renderLobby(); }),
-    mp.on('rooms:update', (d) => { publicRooms = d; if (!room && !match) renderLobby(); }),
-    mp.on('mm:status', (d) => { if (queued) { queued.waiting = d.waiting; if (!room) renderLobby(); } }),
-    mp.on('mm:matched', () => { queued = null; mp.emit('lobby:get').then((r) => { if (r.room) { room = r.room; render(); } }); }),
+    mp.on('lobby:changed', () => { if (!room && !match) refreshLobbySoon(); }),
+    mp.on('mm:matched', () => { queued = null; refreshLobby(); }),
+    mp.on('mp:state', (s) => {
+      showNet();
+      if (queued && s.queue) { queued.waiting = s.queue.waiting; if (!room) renderLobby(); }
+      if (s.room) {
+        const changed = !room || room.code !== s.room.code;
+        room = s.room;
+        if (changed) { queued = null; render(); } else if (!match) renderRoom(); else sbHost.replaceChildren(scoreboard());
+      } else if (room) {
+        room = null; match = null; clearInterval(tickTimer); render();
+      }
+      reconcile(s.match, s.lastResult);
+    }),
     mp.on('room:update', (snap) => {
+      if (room && snap.code !== room.code) return;
       room = snap;
       if (!match) renderRoom();
       else sbHost.replaceChildren(scoreboard()); // refresh scoreboard only, keep typed answers
     }),
     mp.on('chat:msg', (m) => { chatLog.push(m); if (chatLog.length > 300) chatLog.shift(); renderChat(); if (!m.system && m.from?.id !== myId) sfx.play('tick'); }),
-    mp.on('match:countdown', (d) => {
-      match = { kind: 'countdown', seconds: d.seconds, rated: d.rated, modeName: d.modeName };
-      sfx.play('alarm');
-      feed.replaceChildren();
-      renderMatch();
-      const iv = setInterval(() => { if (match?.kind !== 'countdown') return clearInterval(iv); match.seconds--; if (match.seconds <= 0) clearInterval(iv); else { sfx.play('beep'); renderMatch(); } }, 1000);
-    }),
-    mp.on('match:round', (d) => {
-      timeOffset = d.serverNow - Date.now();
-      match = { kind: 'round', ...d, solved: false, reveal: null };
-      sfx.play('beep');
-      renderMatch();
-      setTimeout(() => main.querySelector('.challenge-card input')?.focus(), 50);
-    }),
+    mp.on('match:countdown', (d) => { if (match?.matchId !== d.matchId) showCountdown(d); }),
+    mp.on('match:round', (d) => { if (!(match?.kind === 'round' && match.matchId === d.matchId && match.round === d.round)) showRound(d); }),
     mp.on('match:roundEnd', (d) => {
-      if (match?.kind !== 'round') return;
+      if (match?.kind !== 'round' || match.matchId !== d.matchId || match.round !== d.round) return;
       match.reveal = match.team ? d.answers[match.team] : d.answers.all;
       clearInterval(tickTimer);
       renderMatch();
     }),
-    mp.on('match:board', (d) => {
-      timeOffset = d.serverNow - Date.now();
-      match = { kind: 'ctf', challenges: d.challenges, endsAt: d.endsAt, solved: new Set(), active: d.challenges[0]?.id };
-      sfx.play('beep');
-      renderMatch();
-      clearInterval(tickTimer);
-      tickTimer = setInterval(() => { const tag = main.querySelector('.ctf-board')?.closest('.panel')?.querySelector('.tag.orange'); if (tag) { const r = Math.max(0, Math.round((match.endsAt - now()) / 1000)); tag.textContent = `⏱ ${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')}`; } }, 1000);
-    }),
+    mp.on('match:board', (d) => { if (!(match?.kind === 'ctf' && match.matchId === d.matchId)) showBoard(d); }),
     mp.on('match:solved', (d) => {
+      if (match && d.matchId && match.matchId !== d.matchId) return;
       const mine = d.playerId === myId;
       pushFeed(`${d.firstBlood ? '🩸 FIRST BLOOD · ' : ''}${d.nickname} solved ${d.title} (+${d.points})`, d.firstBlood ? 'crit' : mine ? 'low' : 'med');
       if (mine) {
@@ -254,40 +334,18 @@ export function arenaView(root) {
         renderMatch();
       }
     }),
-    mp.on('match:wrong', (d) => {
-      if (d.cooldown) toast('Cooldown: wait a moment before answering again.', 'warn', 1500);
-      else { toast('✗ Wrong answer (-5)', 'err', 1500); main.querySelector('.challenge-card')?.classList.add('shake'); }
-    }),
-    mp.on('match:end', (res) => {
-      clearInterval(tickTimer);
-      match = null;
-      const mine = res.standings.find((s) => s.id === myId);
-      sfx.play(mine?.result === 'win' ? 'levelup' : mine?.result === 'draw' ? 'beep' : 'fail');
-      modal({
-        title: 'MATCH RESULTS // ' + res.modeName,
-        body: h('div.result',
-          h('div.big' + (mine?.result === 'loss' ? '.fail' : '.ok'), mine?.result === 'win' ? 'VICTORY' : mine?.result === 'draw' ? 'DRAW' : 'DEFEAT'),
-          res.winnerTeam ? h('p', 'Winning team: ', h('b', { style: { color: res.winnerTeam === 'red' ? 'var(--red)' : 'var(--blue)' } }, res.winnerTeam.toUpperCase()), ` (${res.teamScores.red} - ${res.teamScores.blue})`) : null,
-          h('table.table.mt', h('thead', h('tr', h('th', '#'), h('th', 'Operator'), h('th', 'Score'), h('th', 'Result'), h('th', 'Rating'))),
-            h('tbody', res.standings.map((s) => h('tr' + (s.id === myId ? '.me' : ''), h('td', String(s.place)), h('td', s.nickname), h('td.yellow', String(s.score)), h('td', s.result), h('td', res.rated ? (s.ratingDelta >= 0 ? '+' : '') + s.ratingDelta : '—'))))),
-          res.rated ? h('p.dim.mt', 'Rewards: winner +50 XP +40 coins, others +20 XP +15 coins.') : h('p.dim.mt', 'Practice match: unrated, no rewards.')),
-        actions: [{ label: 'Back to room', cls: 'primary' }],
-      });
-      render();
-    }),
+    mp.on('match:end', (res) => showResult(res)),
   );
 
-  mp.emit('lobby:get').then((r) => {
-    if (r.error) { main.replaceChildren(h('div.panel', h('h3.red', 'Multiplayer offline'), h('p', r.error), h('button.btn', { onclick: () => location.reload() }, 'Retry'))); return; }
-    publicRooms = r.rooms || [];
-    if (r.room) room = r.room;
-    render();
-  });
+  refreshLobby().then(() => { if (!store.online) main.replaceChildren(h('div.panel', h('h3.red', 'Multiplayer offline'), h('p', 'Cannot reach the multiplayer server.'), h('button.btn', { onclick: () => location.reload() }, 'Retry'))); });
+  lobbyTimer = setInterval(() => { if (!room && !match) refreshLobby(); }, 12_000);
   renderLobby();
 
   return () => {
     offs.forEach((off) => off());
     clearInterval(tickTimer);
+    clearInterval(lobbyTimer);
+    clearTimeout(lobbySoon);
     if (queued) mp.emit('mm:leave');
   };
 }

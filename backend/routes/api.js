@@ -13,23 +13,29 @@ import config from '../config.js';
 export const apiRouter = express.Router();
 apiRouter.use(rateLimit({ windowMs: 60_000, max: 240 }));
 
+// Express 4 does not catch rejected promises: route every async handler's errors to the error middleware.
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+const get = (p, ...hs) => apiRouter.get(p, ...hs.map(wrap));
+const post = (p, ...hs) => apiRouter.post(p, ...hs.map(wrap));
+
 const NICK_RE = /^[A-Za-z0-9_\-]{3,16}$/;
-const ownsAvatar = (playerId, avatarId) => {
+const ownsAvatar = async (playerId, avatarId) => {
   const a = AVATARS.find((x) => x.id === avatarId);
   if (!a) return false;
   return a.price === 0 || repo.hasItem(playerId, 'avatar:' + a.id);
 };
 
-apiRouter.get('/health', (req, res) => res.json({ ok: true, players: repo.countPlayers(), time: Date.now() }));
-apiRouter.get('/missions', (req, res) => res.json({ missions: publicList() }));
-apiRouter.get('/shop', (req, res) => res.json({ items: ITEMS, avatars: AVATARS }));
+get('/health', async (req, res) => res.json({ ok: true, players: await repo.countPlayers(), time: Date.now() }));
+get('/missions', (req, res) => res.json({ missions: publicList() }));
+get('/shop', (req, res) => res.json({ items: ITEMS, avatars: AVATARS }));
 
-apiRouter.get('/feed', (req, res) => {
-  res.json({ feed: repo.recentFeed(15).map((e) => ({ ...e, title: e.type === 'mission' ? getMission(e.ref)?.title : e.ref })) });
+get('/feed', async (req, res) => {
+  const rows = await repo.recentFeed(15);
+  res.json({ feed: rows.map((e) => ({ ...e, title: e.type === 'mission' ? getMission(e.ref)?.title : e.ref })) });
 });
 
 // ---------- player ----------
-apiRouter.post('/player/register', rateLimit({ windowMs: 3_600_000, max: 20, key: ':reg' }), (req, res) => {
+post('/player/register', rateLimit({ windowMs: 3_600_000, max: 20, key: ':reg' }), async (req, res) => {
   const { nickname, avatar } = req.body || {};
   if (typeof nickname !== 'string' || !NICK_RE.test(nickname)) {
     return res.status(400).json({ error: 'Nickname must be 3-16 characters: letters, numbers, _ or -.' });
@@ -37,87 +43,88 @@ apiRouter.post('/player/register', rateLimit({ windowMs: 3_600_000, max: 20, key
   const av = AVATARS.find((a) => a.id === avatar && a.price === 0) ? avatar : 'ghost';
   const id = crypto.randomUUID();
   const token = crypto.randomBytes(32).toString('hex');
-  repo.createPlayer({ id, tokenHash: hashToken(token), nickname, avatar: av });
-  res.json({ id, token, me: buildMe(id) });
+  await repo.createPlayer({ id, tokenHash: hashToken(token), nickname, avatar: av });
+  res.json({ id, token, me: await buildMe(id) });
 });
 
-apiRouter.get('/player/me', requirePlayer, (req, res) => res.json(buildMe(req.player.id)));
+get('/player/me', requirePlayer, async (req, res) => res.json(await buildMe(req.player.id)));
 
-apiRouter.post('/player/update', requirePlayer, (req, res) => {
+post('/player/update', requirePlayer, async (req, res) => {
   const { nickname, avatar } = req.body || {};
   if (nickname !== undefined && (typeof nickname !== 'string' || !NICK_RE.test(nickname))) {
     return res.status(400).json({ error: 'Invalid nickname.' });
   }
-  if (avatar !== undefined && !ownsAvatar(req.player.id, avatar)) return res.status(400).json({ error: 'Avatar not owned.' });
-  repo.updateProfile(req.player.id, { nickname, avatar });
-  res.json(buildMe(req.player.id));
+  if (avatar !== undefined && !(await ownsAvatar(req.player.id, avatar))) return res.status(400).json({ error: 'Avatar not owned.' });
+  await repo.updateProfile(req.player.id, { nickname, avatar });
+  res.json(await buildMe(req.player.id));
 });
 
-apiRouter.post('/player/reset', requirePlayer, (req, res) => {
-  repo.resetPlayer(req.player.id);
-  res.json(buildMe(req.player.id));
+post('/player/reset', requirePlayer, async (req, res) => {
+  await repo.resetPlayer(req.player.id);
+  res.json(await buildMe(req.player.id));
 });
 
 // ---------- missions ----------
-apiRouter.post('/mission/start', requirePlayer, (req, res) => {
+post('/mission/start', requirePlayer, async (req, res) => {
   const m = getMission(req.body?.missionId);
   if (!m) return res.status(404).json({ error: 'Mission not found.' });
-  const tiers = unlockedTiers(progressMap(req.player.id));
+  const pid = req.player.id;
+  const tiers = unlockedTiers(await progressMap(pid));
   if (!tiers.includes(m.tier)) return res.status(403).json({ error: 'This tier is still locked.' });
-  repo.cleanupSessions(config.sessionTtlMs);
+  if (Math.random() < 0.05) await repo.cleanupSessions(config.sessionTtlMs);
 
   const id = crypto.randomUUID();
   const seed = crypto.randomInt(1, 2 ** 31 - 1);
-  repo.createSession({ id, playerId: req.player.id, missionId: m.id, seed });
+  await repo.createSession({ id, playerId: pid, missionId: m.id, seed });
 
-  const has = (item) => repo.hasItem(req.player.id, item);
+  const [booster, monitor] = await Promise.all([repo.hasItem(pid, 'firewall_booster'), repo.hasItem(pid, 'security_monitor')]);
   const payload = structuredClone(m.payload);
   if (m.type === 'firewall') {
     payload.seed = seed;
-    if (has('firewall_booster')) { payload.hp += 50; payload.ruleSlots += 2; }
+    if (booster) { payload.hp += 50; payload.ruleSlots += 2; }
   }
-  const timeLimit = m.timeLimit + (has('security_monitor') ? 30 : 0);
+  const timeLimit = m.timeLimit + (monitor ? 30 : 0);
   res.json({ sessionId: id, missionId: m.id, payload, timeLimit, hintCount: m.hints.length, maxAttempts: maxAttempts(m.validate.kind) });
 });
 
-function loadSession(req, res) {
-  const s = repo.getSession(req.body?.sessionId);
+async function loadSession(req, res) {
+  const s = await repo.getSession(req.body?.sessionId);
   if (!s || s.player_id !== req.player.id) { res.status(404).json({ error: 'Mission session not found.' }); return null; }
   if (s.done) { res.status(409).json({ error: 'This mission session is already finished.' }); return null; }
   return s;
 }
 
-apiRouter.post('/mission/hint', requirePlayer, (req, res) => {
-  const s = loadSession(req, res);
+post('/mission/hint', requirePlayer, async (req, res) => {
+  const s = await loadSession(req, res);
   if (!s) return;
   const m = getMission(s.mission_id);
   if (s.hints_used >= m.hints.length) return res.json({ hints: m.hints, hintsUsed: s.hints_used, exhausted: true });
   const used = s.hints_used + 1;
-  repo.updateSession(s.id, { hints_used: used });
+  await repo.updateSession(s.id, { hints_used: used });
   res.json({ hint: m.hints[used - 1], hints: m.hints.slice(0, used), hintsUsed: used });
 });
 
-apiRouter.post('/mission/abort', requirePlayer, (req, res) => {
-  const s = loadSession(req, res);
+post('/mission/abort', requirePlayer, async (req, res) => {
+  const s = await loadSession(req, res);
   if (!s) return;
-  repo.updateSession(s.id, { done: 1 });
+  await repo.updateSession(s.id, { done: 1 });
   res.json({ ok: true });
 });
 
-apiRouter.post('/mission/submit', requirePlayer, rateLimit({ windowMs: 10_000, max: 15, key: ':submit' }), (req, res) => {
-  const s = loadSession(req, res);
+post('/mission/submit', requirePlayer, rateLimit({ windowMs: 10_000, max: 15, key: ':submit' }), async (req, res) => {
+  const s = await loadSession(req, res);
   if (!s) return;
   const m = getMission(s.mission_id);
   const pid = req.player.id;
-  const has = (item) => repo.hasItem(pid, item);
+  const [booster, monitor] = await Promise.all([repo.hasItem(pid, 'firewall_booster'), repo.hasItem(pid, 'security_monitor')]);
   const elapsed = (Date.now() - s.started_at) / 1000;
-  const limit = m.timeLimit + (has('security_monitor') ? 30 : 0);
+  const limit = m.timeLimit + (monitor ? 30 : 0);
 
   if (elapsed > limit + config.timeGraceSeconds) {
-    repo.updateSession(s.id, { done: 1 });
+    await repo.updateSession(s.id, { done: 1 });
     return res.json({ success: false, final: true, feedback: 'Time expired. The target closed the window of opportunity.' });
   }
-  const result = evaluate(m, req.body?.answer, s, { booster: has('firewall_booster') });
+  const result = evaluate(m, req.body?.answer, s, { booster });
   if (result.invalid) return res.status(400).json({ error: result.feedback });
   if (result.pass && elapsed < m.minTime) {
     return res.status(400).json({ error: 'Submission rejected: implausibly fast (anti-cheat).' });
@@ -127,34 +134,37 @@ apiRouter.post('/mission/submit', requirePlayer, rateLimit({ windowMs: 10_000, m
   const maxA = maxAttempts(m.validate.kind);
   if (!result.pass) {
     const final = attempts >= maxA;
-    repo.updateSession(s.id, { attempts, done: final ? 1 : 0 });
+    await repo.updateSession(s.id, { attempts, done: final ? 1 : 0 });
     return res.json({ success: false, final, attemptsLeft: Math.max(0, maxA - attempts), feedback: result.feedback, firewall: result.firewall });
   }
 
   // ----- success: compute score + rewards on the server -----
-  repo.updateSession(s.id, { attempts, done: 1 });
+  // Mark the session done first and only continue if this request was the one that closed it,
+  // so two parallel submits cannot both collect the reward.
+  if (!(await repo.closeSession(s.id, attempts))) return res.status(409).json({ error: 'This mission session is already finished.' });
+
   const timeScore = 1 - Math.min(1, elapsed / limit);
   const hintBonus = s.hints_used === 0 ? 10 : s.hints_used === 1 ? 5 : 0;
   const attemptPenalty = m.validate.kind === 'flag' ? Math.min(20, (attempts - 1) * 3) : (attempts - 1) * 8;
   const score = Math.max(0, Math.min(100, Math.round(result.accuracy * 70 + timeScore * 20 + hintBonus - attemptPenalty)));
   const stars = score >= 85 ? 3 : score >= 65 ? 2 : 1;
 
-  const prev = repo.getMissionProgress(pid, m.id);
+  const prev = await repo.getMissionProgress(pid, m.id);
   let xp = m.reward.xp * (0.5 + score / 200);
   let coins = m.reward.coins * (0.5 + score / 200);
   const bonuses = [];
   if (prev) { xp *= 0.25; coins *= 0.25; bonuses.push('Replay reward (25%)'); }
-  const daily = buildMe(pid).daily;
-  if (daily.missionId === m.id && !daily.done && repo.addClaim(pid, 'daily:' + todayKey())) {
+  const daily = (await buildMe(pid)).daily;
+  if (daily.missionId === m.id && !daily.done && await repo.addClaim(pid, 'daily:' + todayKey())) {
     xp *= 2; coins += config.dailyBonusCoins; bonuses.push('Daily mission x2 XP +' + config.dailyBonusCoins + ' coins');
   }
-  if (has('security_monitor')) { xp *= 1.1; bonuses.push('Security Monitor +10% XP'); }
+  if (monitor) { xp *= 1.1; bonuses.push('Security Monitor +10% XP'); }
   xp = Math.round(xp);
   coins = Math.round(coins);
 
-  const firstClear = repo.upsertProgress(pid, m.id, stars, score, s.hints_used === 0);
-  const lvl = grant(pid, xp, coins, 'mission', m.id);
-  const newAchievements = checkAchievements(pid, {
+  const firstClear = await repo.upsertProgress(pid, m.id, stars, score, s.hints_used === 0);
+  const lvl = await grant(pid, xp, coins, 'mission', m.id);
+  const newAchievements = await checkAchievements(pid, {
     speedDemon: elapsed < limit * 0.25,
     firewallHero: m.type === 'firewall' && result.firewall && result.firewall.hp === result.firewall.maxHp,
   });
@@ -162,12 +172,12 @@ apiRouter.post('/mission/submit', requirePlayer, rateLimit({ windowMs: 10_000, m
   res.json({
     success: true, final: true, feedback: result.feedback, reveal: result.reveal, firewall: result.firewall,
     score, stars, xp, coins, bonuses, firstClear, elapsed: Math.round(elapsed), hintsUsed: s.hints_used,
-    levelUp: lvl.levelUp, newLevel: lvl.newLevel, newAchievements, me: buildMe(pid),
+    levelUp: lvl.levelUp, newLevel: lvl.newLevel, newAchievements, me: await buildMe(pid),
   });
 });
 
 // ---------- shop ----------
-apiRouter.post('/shop/buy', requirePlayer, (req, res) => {
+post('/shop/buy', requirePlayer, async (req, res) => {
   const { itemId } = req.body || {};
   const pid = req.player.id;
   let price, key;
@@ -180,32 +190,34 @@ apiRouter.post('/shop/buy', requirePlayer, (req, res) => {
     if (!it) return res.status(400).json({ error: 'Unknown item.' });
     price = it.price; key = it.id;
   }
-  if (repo.hasItem(pid, key)) return res.status(409).json({ error: 'You already own this.' });
-  const ok = repo.tx(() => {
-    if (!repo.spendCoins(pid, price)) return false;
-    repo.addItem(pid, key);
-    repo.addEvent(pid, 'purchase', key, 0, -price);
-    return true;
-  });
-  if (!ok) return res.status(400).json({ error: 'Not enough coins.' });
-  const newAchievements = checkAchievements(pid);
-  res.json({ ok: true, newAchievements, me: buildMe(pid) });
+  if (await repo.hasItem(pid, key)) return res.status(409).json({ error: 'You already own this.' });
+  const NO_COINS = new Error('no coins');
+  const outcome = await repo.tx(async () => {
+    if (!(await repo.addItemOnce(pid, key))) return 'owned';
+    if (!(await repo.spendCoins(pid, price))) throw NO_COINS; // rolls back the item
+    await repo.addEvent(pid, 'purchase', key, 0, -price);
+    return 'ok';
+  }).catch((err) => { if (err === NO_COINS) return 'poor'; throw err; });
+  if (outcome === 'owned') return res.status(409).json({ error: 'You already own this.' });
+  if (outcome === 'poor') return res.status(400).json({ error: 'Not enough coins.' });
+  const newAchievements = await checkAchievements(pid);
+  res.json({ ok: true, newAchievements, me: await buildMe(pid) });
 });
 
 // ---------- challenges ----------
-apiRouter.post('/weekly/claim', requirePlayer, (req, res) => {
+post('/weekly/claim', requirePlayer, async (req, res) => {
   const pid = req.player.id;
-  const count = repo.countEvents(pid, 'mission', weekStart().getTime());
+  const count = await repo.countEvents(pid, 'mission', weekStart().getTime());
   if (count < config.weeklyGoal) return res.status(400).json({ error: `Complete ${config.weeklyGoal} missions this week first.` });
-  if (!repo.addClaim(pid, 'weekly:' + weekKey())) return res.status(409).json({ error: 'Already claimed this week.' });
-  const lvl = grant(pid, config.weeklyReward.xp, config.weeklyReward.coins, 'weekly', weekKey());
-  const newAchievements = checkAchievements(pid);
-  res.json({ ok: true, ...lvl, newAchievements, me: buildMe(pid) });
+  if (!(await repo.addClaim(pid, 'weekly:' + weekKey()))) return res.status(409).json({ error: 'Already claimed this week.' });
+  const lvl = await grant(pid, config.weeklyReward.xp, config.weeklyReward.coins, 'weekly', weekKey());
+  const newAchievements = await checkAchievements(pid);
+  res.json({ ok: true, ...lvl, newAchievements, me: await buildMe(pid) });
 });
 
 // ---------- leaderboard ----------
-apiRouter.get('/leaderboard', (req, res) => {
+get('/leaderboard', async (req, res) => {
   const type = ['xp', 'rating', 'weekly'].includes(req.query.type) ? req.query.type : 'xp';
-  const rows = repo.leaderboard(type, 50, weekStart().getTime());
+  const rows = await repo.leaderboard(type, 50, weekStart().getTime());
   res.json({ type, rows });
 });
