@@ -1,5 +1,11 @@
 # Deploy CYBER HACKER
 
+## Rekomendasi 24/7: VPS Biznet Gio
+
+Semua fitur jalan (multiplayer, progres permanen), server di Indonesia, bayar tanpa kartu kredit. Cukup satu perintah di VPS. Panduan lengkap: [deploy/biznetgio/README.md](deploy/biznetgio/README.md).
+
+---
+
 ## Cara tercepat: online dari PC ini (Cloudflare Tunnel) — gratis, tanpa akun, tanpa kartu
 
 1. Pastikan cloudflared terpasang (sekali saja):
