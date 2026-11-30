@@ -25,7 +25,25 @@ const ownsAvatar = async (playerId, avatarId) => {
   return a.price === 0 || repo.hasItem(playerId, 'avatar:' + a.id);
 };
 
-get('/health', async (req, res) => res.json({ ok: true, players: await repo.countPlayers(), time: Date.now() }));
+// Health check. On database failure it reports only an error code + a hint (never the message, which can
+// contain the connection string) so a misconfigured DATABASE_URL can be diagnosed from the browser.
+const DB_HINTS = [
+  [(e) => e.code === 'ERR_INVALID_URL' || e instanceof TypeError, 'DATABASE_URL is not a valid URL. Special characters in the password (@ : / # ?) must be URL-encoded, e.g. @ -> %40.'],
+  [(e) => e.code === '28P01', 'Wrong database password in DATABASE_URL.'],
+  [(e) => e.code === 'XX000' || /tenant or user not found/i.test(e.message || ''), 'Wrong user name. With the pooler it must look like postgres.<project-ref>.'],
+  [(e) => e.code === 'ENOTFOUND' || e.code === 'EAI_AGAIN', 'Database host not found. Copy the Transaction pooler URI again.'],
+  [(e) => ['ECONNREFUSED', 'ETIMEDOUT', 'CONNECT_TIMEOUT', 'ENETUNREACH', 'EHOSTUNREACH'].includes(e.code), 'Cannot connect. Use the Transaction pooler URI (port 6543), not the Direct connection (port 5432).'],
+  [(e) => e.code === '3D000', 'Database name not found. The URI should end with /postgres.'],
+];
+get('/health', async (req, res) => {
+  try {
+    res.json({ ok: true, players: await repo.countPlayers(), time: Date.now() });
+  } catch (err) {
+    console.error('health: database error', err.code, err.message);
+    const hint = DB_HINTS.find(([test]) => test(err))?.[1] || 'Database error. See the server logs.';
+    res.status(503).json({ ok: false, error: 'database', code: err.code || err.name, hint, databaseUrlSet: !!process.env.DATABASE_URL });
+  }
+});
 get('/missions', (req, res) => res.json({ missions: publicList() }));
 get('/shop', (req, res) => res.json({ items: ITEMS, avatars: AVATARS }));
 
