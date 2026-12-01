@@ -22,7 +22,7 @@ export function leaderboardView(root) {
     const order = [top[1], top[0], top[2]];
     body.replaceChildren(
       rows.length >= 1 ? h('div.podium', order.map((r, i) => r ? h('div.pod.p' + [2, 1, 3][i],
-        h('div', ['🥈', '🥇', '🥉'][i]), avatarEl(r.avatar, 54), h('div', h('b', r.nickname)), h('div.yellow.mono', `${r.value} ${unit}`)) : h('div'))) : null,
+        h('div', ['🥈', '🥇', '🥉'][i]), avatarEl(r.avatar, 54), h('div', h('b', r.nickname)), h('div.yellow.mono', `${r.value} ${unit}`)) : h('div'))) : '',
       h('div.panel', h('div.table-wrap', h('table.table',
         h('thead', h('tr', h('th', '#'), h('th', 'Operator'), h('th', 'Level'), h('th', unit), h('th', 'W/L'))),
         h('tbody', rows.map((r, i) => h('tr' + (r.id === myId ? '.me' : ''),

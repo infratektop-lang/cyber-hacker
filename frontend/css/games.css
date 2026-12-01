@@ -1,7 +1,7 @@
 /* ============ mini-game styles ============ */
 .game-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; align-items: start; }
 .game-layout.wide-side { grid-template-columns: minmax(0, 1fr) 400px; }
-@media (max-width: 1000px) { .game-layout, .game-layout.wide-side { grid-template-columns: 1fr; } }
+@media (max-width: 1000px) { .game-layout, .game-layout.wide-side { grid-template-columns: minmax(0, 1fr); } }
 .side-stack { display: flex; flex-direction: column; gap: 14px; }
 
 /* ---------- network scanner ---------- */

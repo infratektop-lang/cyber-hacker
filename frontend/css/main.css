@@ -201,8 +201,8 @@ table.table { width: 100%; border-collapse: collapse; font-family: var(--mono); 
 }
 @media (max-width: 860px) {
   .topbar { backdrop-filter: none; gap: 8px; }
-  .grid.cols-3 { grid-template-columns: 1fr; }
-  .grid.cols-2 { grid-template-columns: 1fr; }
+  .grid.cols-3 { grid-template-columns: minmax(0, 1fr); }
+  .grid.cols-2 { grid-template-columns: minmax(0, 1fr); }
   .topnav { position: fixed; bottom: var(--statusbar-h); left: 0; right: 0; justify-content: space-around; background: rgba(3, 7, 12, 0.97); border-top: 1px solid var(--line); margin: 0; z-index: 21; }
   .topnav a { font-size: 0.85rem; padding: 10px 6px; }
   .view { padding-bottom: calc(var(--statusbar-h) + 70px); }

@@ -1,6 +1,6 @@
 // Mission Center, per-mode mission lists and the CTF board.
 import { store } from '../core/store.js';
-import { h, starStr, fmtTime, TYPE_META, toast } from '../core/ui.js';
+import { h, append, clear, starStr, fmtTime, TYPE_META, toast } from '../core/ui.js';
 import { TIERS, TIER_UNLOCK_REQUIREMENT } from '/shared/levels.js';
 import { navigate } from '../core/router.js';
 import { sfx } from '../audio/sfx.js';
@@ -51,12 +51,13 @@ export function missionsView(root) {
     const list = store.missions.filter((m) => m.tier === tier && (type === 'all' || m.type === type));
     const t = TIERS[tier - 1];
     const locked = !store.tierUnlocked(tier);
-    body.replaceChildren(
+    clear(body);
+    append(body, [
       tierTabs(tier, (x) => { tier = x; render(); }),
       h('div.tabs', ['all', ...Object.keys(TYPE_META)].map((k) => h('button.tab' + (k === type ? '.active' : ''), { onclick: () => { type = k; render(); } },
         k === 'all' ? 'All types' : `${TYPE_META[k].icon} ${TYPE_META[k].name}`))),
       locked ? h('div.hint-box', `🔒 ${t.name} is locked. Complete ${TIER_UNLOCK_REQUIREMENT} ${TIERS[tier - 2].name} missions to unlock it.`) : null,
-      list.length ? h('div.mission-grid.stagger', list.map(missionCard)) : h('p.dim', 'No missions of this type in this tier.'));
+      list.length ? h('div.mission-grid.stagger', list.map(missionCard)) : h('p.dim', 'No missions of this type in this tier.')]);
   };
   render();
   root.append(h('div.page-head', h('div', h('h1', 'Mission Center'), h('div.sub', '5 difficulty tiers · briefings, objectives, timers and rewards')),
