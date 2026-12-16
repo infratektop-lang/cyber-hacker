@@ -43,6 +43,17 @@ export const repo = {
     });
   },
 
+  /** Permanently deletes a player and everything linked to their id (Google Play account-deletion requirement). */
+  deletePlayer(id) {
+    return tx(async () => {
+      for (const t of ['mission_progress', 'mission_sessions', 'inventory', 'achievements', 'claims', 'events', 'mp_presence', 'mp_queue']) {
+        await query(`DELETE FROM ${t} WHERE player_id = $1`, [id]);
+      }
+      await query('DELETE FROM mp_invites WHERE from_id = $1 OR to_id = $1', [id]);
+      await query('DELETE FROM players WHERE id = $1', [id]);
+    });
+  },
+
   // ---------- missions ----------
   getProgress(playerId) {
     return query('SELECT * FROM mission_progress WHERE player_id = $1', [playerId]);

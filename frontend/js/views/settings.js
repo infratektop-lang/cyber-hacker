@@ -46,7 +46,7 @@ export function settingsView(root) {
         toggle('reduceMotion', 'Reduce motion', 'Minimises animations (accessibility / low-end phones)'),
         h('div.desk-label.mt', '[ DATA ]'),
         h('div.panel.col',
-          h('p.dim', { style: { fontSize: '.9rem' } }, 'Progress is stored on the server (SQLite) and linked to this browser by a random device token. Clearing browser data will disconnect this device from your profile.'),
+          h('p.dim', { style: { fontSize: '.9rem' } }, 'Progress is stored on the game server and linked to this browser by a random device token. Clearing browser data will disconnect this device from your profile.'),
           h('div.row',
             h('button.btn.red', {
               onclick: async () => {
@@ -62,5 +62,18 @@ export function settingsView(root) {
                 auth.clear();
                 location.reload();
               },
-            }, 'Forget this device'))))));
+            }, 'Forget this device')),
+          h('button.btn.red.mt', {
+            onclick: async () => {
+              if (!(await confirmDialog('DELETE ACCOUNT', 'Permanently delete your operator account and all its data (nickname, progress, items, achievements, rating) from the server? This cannot be undone.', 'Delete account'))) return;
+              try {
+                await api.post('/player/delete', { confirm: 'DELETE' });
+              } catch (e) { toast(e.message, 'err'); return; }
+              mp.disconnect();
+              auth.clear();
+              toast('Account deleted.');
+              setTimeout(() => location.reload(), 800);
+            },
+          }, '🗑 Delete account permanently'),
+          h('a.dim', { href: '/privacy.html', target: '_blank', rel: 'noopener', style: { fontSize: '.85rem' } }, 'Privacy policy')))));
 }

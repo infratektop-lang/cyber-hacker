@@ -98,3 +98,8 @@ window.addEventListener('unhandledrejection', (e) => {
 });
 
 boot();
+
+// Installable app (PWA / Play Store TWA): register the service worker once the page has loaded.
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}

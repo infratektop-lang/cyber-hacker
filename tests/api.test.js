@@ -79,6 +79,14 @@ test('shop refuses purchases without enough coins; leaderboard works', async () 
   assert.ok(Array.isArray(lb.data.rows) && lb.data.rows.length >= 3);
 });
 
+test('account deletion removes the player and needs explicit confirmation', async () => {
+  const { data } = await call('POST', '/player/register', { nickname: 'Delete_Me', avatar: 'ghost' });
+  const auth = { id: data.id, token: data.token };
+  assert.equal((await call('POST', '/player/delete', {}, auth)).status, 400, 'confirmation required');
+  assert.equal((await call('POST', '/player/delete', { confirm: 'DELETE' }, auth)).status, 200);
+  assert.equal((await call('GET', '/player/me', null, auth)).status, 401, 'token no longer works');
+});
+
 test('multiplayer: two players join a room, start a match and receive a round', async () => {
   const a = (await call('POST', '/player/register', { nickname: 'MP_Alpha', avatar: 'ghost' })).data;
   const b = (await call('POST', '/player/register', { nickname: 'MP_Bravo', avatar: 'zero' })).data;

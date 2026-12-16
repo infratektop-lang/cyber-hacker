@@ -82,6 +82,12 @@ post('/player/reset', requirePlayer, async (req, res) => {
   res.json(await buildMe(req.player.id));
 });
 
+post('/player/delete', requirePlayer, async (req, res) => {
+  if (req.body?.confirm !== 'DELETE') return res.status(400).json({ error: 'Confirmation missing.' });
+  await repo.deletePlayer(req.player.id);
+  res.json({ ok: true });
+});
+
 // ---------- missions ----------
 post('/mission/start', requirePlayer, async (req, res) => {
   const m = getMission(req.body?.missionId);
