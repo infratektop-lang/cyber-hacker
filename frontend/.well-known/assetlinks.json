@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "id.sobatit.cyberhacker",
+      "sha256_cert_fingerprints": [
+        "8C:CB:ED:44:AF:C9:4E:78:2D:50:2E:E3:45:6E:9B:A9:B1:1D:B8:78:B6:5A:0C:D8:75:98:13:13:B1:62:D4:21"
+      ]
+    }
+  }
+]

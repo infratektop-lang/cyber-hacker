@@ -10,3 +10,14 @@ Thumbs.db
 
 Video Shorts*/
 Play Store*/
+
+# Android TWA: signing secrets and build outputs never go to git
+android-twa/*.keystore
+android-twa/KEYSTORE-PASSWORD.txt
+android-twa/*.aab
+android-twa/*.apk
+android-twa/*.idsig
+android-twa/.gradle/
+android-twa/build/
+android-twa/app/build/
+android-twa/local.properties

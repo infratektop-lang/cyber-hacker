@@ -1,0 +1,52 @@
+{
+  "packageId": "id.sobatit.cyberhacker",
+  "host": "cyber-hacker-one.vercel.app",
+  "name": "CYBER HACKER: Simulasi Siber",
+  "launcherName": "CYBER HACKER",
+  "display": "standalone",
+  "themeColor": "#04070D",
+  "themeColorDark": "#000000",
+  "navigationColor": "#000000",
+  "navigationColorDark": "#000000",
+  "navigationDividerColor": "#000000",
+  "navigationDividerColorDark": "#000000",
+  "backgroundColor": "#04070D",
+  "enableNotifications": false,
+  "startUrl": "/",
+  "iconUrl": "https://cyber-hacker-one.vercel.app/assets/icons/icon-512.png",
+  "maskableIconUrl": "https://cyber-hacker-one.vercel.app/assets/icons/icon-maskable-512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "C:\\Users\\Laip\\Game hacking simulator\\android-twa\\upload-key.keystore",
+    "alias": "upload"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [],
+  "generatorApp": "unknown",
+  "webManifestUrl": "https://cyber-hacker-one.vercel.app/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "features": {},
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://cyber-hacker-one.vercel.app/",
+  "minSdkVersion": 24,
+  "orientation": "any",
+  "fingerprints": [
+    {
+      "name": "upload key",
+      "value": "8C:CB:ED:44:AF:C9:4E:78:2D:50:2E:E3:45:6E:9B:A9:B1:1D:B8:78:B6:5A:0C:D8:75:98:13:13:B1:62:D4:21"
+    }
+  ],
+  "additionalTrustedOrigins": [],
+  "retainedBundles": [],
+  "protocolHandlers": [],
+  "fileHandlers": [],
+  "launchHandlerClientMode": "",
+  "displayOverride": [],
+  "appVersion": "1.0.0"
+}

@@ -22,6 +22,8 @@ export function createApp({ serveStatic = true } = {}) {
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
   if (serveStatic) {
     app.use('/shared', express.static(path.join(root, 'shared')));
+    // Digital Asset Links for the Play Store app (express.static skips dot-folders by default)
+    app.get('/.well-known/assetlinks.json', (req, res) => res.type('application/json').sendFile(path.join(root, 'frontend/.well-known/assetlinks.json')));
     app.get('/vendor/supabase.js', (req, res) => res.sendFile(path.join(root, 'node_modules/@supabase/supabase-js/dist/umd/supabase.js')));
     app.use(express.static(path.join(root, 'frontend'), { extensions: ['html'] }));
   }
